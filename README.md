@@ -19,7 +19,7 @@ This script creates drefs needed to communicate with Hoppie's ACARS system:
 - hoppiebridge/send_message_type — string, message type for structured message.
 hoppiebridge/send_message_packet — string, message packet for structured message.
 - hoppiebridge/callsign: string, callsign value
-- hoppiebridge/poll_frequency_fast - number, set 1 (or any non-zero value) to enable fast polling (around 15 seconds), 0 for normal polling (45 ~ 75 seconds)
+- hoppiebridge/poll_frequency_fast - number, set 1 (or any non-zero value) to enable fast polling (20 ~ 30 seconds), 0 for normal polling (45 ~ 75 seconds)
 - hoppiebridge/send_callsign — string, set / change callsign.
 - hoppiebridge/poll_queue: string, to poll messages from Hoppie's ACARS (legacy)
 - hoppiebridge/poll_message_origin — string, origin of the latest message received ("poll" or "response").
@@ -64,7 +64,7 @@ Received messages, alike, will be json like string:
 
 Following Hoppie's ACARS suggestions, poll will be activated every 65 seconds, while outbox will be checked every 5 seconds.
 
-When a message requiring an answer is sent, poll frequency will change to 20 seconds until an answer is received
+When fast polling is requested by the client, polling uses a randomized 20 to 30 second interval.
 
 Copyright (c) 2026, Antonio Golfari
 All rights reserved.

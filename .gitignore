@@ -214,3 +214,7 @@ __marimo__/
 *_org*
 *test*
 *datarefs*
+
+# Keep the protocol regression suite under version control.
+!tests/
+!tests/test_protocol.py

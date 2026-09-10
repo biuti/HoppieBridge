@@ -8,7 +8,7 @@ This X-Plane plugin exposes eleven string datarefs used to integrate with Hoppie
     hoppiebridge/send_message_type — clients write message type for structured message.
     hoppiebridge/send_message_packet — clients write message packet for structured message.
     hoppiebridge/send_callsign — clients write callsign.
-    hoppiebridge/poll_frequency_fast — clients write 1 (or any non-zero value) to enable fast polling (around 15 seconds), 0 for normal polling (45 ~ 75 seconds).
+    hoppiebridge/poll_frequency_fast — clients write 1 (or any non-zero value) to enable fast polling (20 ~ 30 seconds), 0 for normal polling (45 ~ 75 seconds).
     hoppiebridge/poll_queue — read the latest received message as a JSON string.
     hoppiebridge/poll_message_origin — read the origin of the latest message received ("poll" or "response").
     hoppiebridge/poll_message_from — read the source callsign of the latest message received.
@@ -60,7 +60,6 @@ import threading
 import requests
 import operator
 import random
-import re
 
 from pathlib import Path
 from typing import Optional, Any
@@ -88,7 +87,7 @@ DEFAULT_SCHEDULE = 5  # positive numbers are seconds, 0 disabled, negative numbe
 
 # ACARS poll frequency schedule
 POLL_DEFAULT_SCHEDULE = (45, 75)  # seconds
-POLL_FAST_SCHEDULE = (12, 18)     # seconds
+POLL_FAST_SCHEDULE = (20, 30)     # seconds
 
 # servers
 HOPPIE = 'https://www.hoppie.nl/acars/system/connect.html'
@@ -107,11 +106,6 @@ def debug(msg: str, tag: str = "DEBUG") -> None:
 # widget parameters
 MONITOR_WIDTH = 300
 
-HOPPIE_PATTERN = re.compile(
-    r'\{([^\s]+)\s+([^\s]+)\s+\{(.+?)\}\}',
-    re.DOTALL
-)
-
 try:
     FONT = xp.Font_Proportional
     FONT_WIDTH, FONT_HEIGHT, _ = xp.getFontDimensions(FONT)
@@ -124,6 +118,7 @@ except NameError:
 # aliases
 Message = dict[str, Any]
 ParsedMessage = tuple[Optional[str], Optional[str], Optional[str], Optional[str]]
+HoppieFrame = tuple[str, str, str, str]
 
 # safe attrgetter with default value
 def safe_attrgetter(path, default=None):
@@ -196,6 +191,86 @@ def format_message(msg: dict | str) -> str:
     return str(msg)
 
 
+def is_plain_ack(raw: str) -> bool:
+    """Return True only for a transport-level plain ``ok`` response."""
+    return isinstance(raw, str) and raw.strip().casefold() == "ok"
+
+
+def is_hoppie_error_body(raw: str) -> bool:
+    """Detect Hoppie HTTP-200 error responses."""
+    if not isinstance(raw, str):
+        return False
+    normalized = raw.strip().casefold()
+    return normalized == "error" or normalized.startswith("error ") or normalized.startswith("error{")
+
+
+def extract_hoppie_frames(raw: str) -> list[HoppieFrame]:
+    """Extract complete ``{FROM TYPE {PACKET}}`` frames, preserving nested braces."""
+    if not isinstance(raw, str) or not raw:
+        return []
+
+    frames: list[HoppieFrame] = []
+    length = len(raw)
+    cursor = 0
+    while cursor < length:
+        frame_start = raw.find("{", cursor)
+        if frame_start < 0:
+            break
+
+        pos = frame_start + 1
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        token_start = pos
+        while pos < length and not raw[pos].isspace() and raw[pos] not in "{}":
+            pos += 1
+        source = raw[token_start:pos]
+
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        token_start = pos
+        while pos < length and not raw[pos].isspace() and raw[pos] not in "{}":
+            pos += 1
+        msg_type = raw[token_start:pos]
+
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        if not source or not msg_type or pos >= length or raw[pos] != "{":
+            cursor = frame_start + 1
+            continue
+
+        packet_start = pos + 1
+        pos = packet_start
+        depth = 1
+        while pos < length and depth:
+            if raw[pos] == "{":
+                depth += 1
+            elif raw[pos] == "}":
+                depth -= 1
+            if depth:
+                pos += 1
+        if depth:
+            break
+
+        packet_end = pos
+        pos += 1
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        if pos >= length or raw[pos] != "}":
+            cursor = frame_start + 1
+            continue
+
+        frame_end = pos + 1
+        frames.append((
+            raw[frame_start:frame_end],
+            source,
+            msg_type,
+            raw[packet_start:packet_end].strip(),
+        ))
+        cursor = frame_end
+
+    return frames
+
+
 def parse_hoppie_message(data: dict) -> ParsedMessage:
     """
     Parse a Hoppie ACARS response payload.
@@ -223,16 +298,16 @@ def parse_hoppie_message(data: dict) -> ParsedMessage:
     raw = raw.strip()
 
     # Case 1: plain "ok"
-    if raw == "ok":
+    if is_plain_ack(raw):
         return origin, None, None, "ok"
 
-    # Case 2: ok {SOURCE TYPE {PACKET}}
-    match = HOPPIE_PATTERN.fullmatch(raw)
-    if match:
-        source = match.group(1)
-        msg_type = match.group(2)
-        packet = match.group(3).strip()
-        return origin, source, msg_type, packet
+    # Case 2: {SOURCE TYPE {PACKET}}, optionally prefixed by a transport ACK.
+    frames = extract_hoppie_frames(raw)
+    if len(frames) == 1:
+        frame, source, msg_type, packet = frames[0]
+        remainder = raw.replace(frame, "", 1).strip()
+        if not remainder or is_plain_ack(remainder):
+            return origin, source, msg_type, packet
 
     # Case 3: unexpected but non-fatal content
     return origin, None, None, raw
@@ -246,7 +321,7 @@ def split_hoppie_poll(raw: str) -> list[str]:
     if not raw:
         return []
 
-    return [m.group(0) for m in HOPPIE_PATTERN.finditer(raw)]
+    return [frame[0] for frame in extract_hoppie_frames(raw)]
 
 
 class Dref:
@@ -259,7 +334,7 @@ class Dref:
         self._send_message_type = create_dataref('hoppiebridge/send_message_type', 'string')
         self._send_message_packet = create_dataref('hoppiebridge/send_message_packet', 'string')
         self._send_callsign = create_dataref('hoppiebridge/send_callsign', 'string')
-        self._poll_frequency_fast = create_dataref('hoppiebridge/poll_frequency_fast', 'number')  # 0 = normal (45 ~ 75 seconds), 1 = fast (around 15 seconds)
+        self._poll_frequency_fast = create_dataref('hoppiebridge/poll_frequency_fast', 'number')  # 0 = normal (45 ~ 75 seconds), 1 = fast (20 ~ 30 seconds)
         self._poll_queue = create_dataref('hoppiebridge/poll_queue', 'string')  # legacy raw queue
         self._poll_message_origin = create_dataref('hoppiebridge/poll_message_origin', 'string')
         self._poll_message_from = create_dataref('hoppiebridge/poll_message_from', 'string')
@@ -485,6 +560,8 @@ class Bridge:
             response = self.session().post(self.url, data=message, timeout=(15, 15))
             if response.status_code != 200:
                 return {'error': f"Failed to send message: {response.status_code} {response.reason}"}
+            if is_hoppie_error_body(response.text):
+                return {'error': f"Message Error: {response.text}"}
             if 'ok' not in response.text.lower():
                 return {'error': f"Message Error: {response.text}"}
             return {'response': response.text}
@@ -498,6 +575,8 @@ class Bridge:
             response = self.session().post(self.url, data=self.poll_payload, timeout=(15, 15))
             if response.status_code != 200:
                 return {'error': f"Failed to poll data: {response.status_code} {response.reason}"}
+            if is_hoppie_error_body(response.text):
+                return {'error': f"Poll Error: {response.text}"}
             return {'poll': response.text}
         except requests.Timeout:
             return {'error': "Timeout occurred while polling data"}
@@ -1131,29 +1210,30 @@ class PythonInterface:
             return
 
         debug(f"comm_ready: {self.comm_ready}", "ACARS")
-        if not self.comm_ready and raw.lower() == 'ok':
-            # first successful poll {'poll': 'ok '}
+        if key == 'poll' and not self.comm_ready:
+            # Any successful poll, including one carrying messages, proves the link is ready.
             self.comm_ready = True
             debug("Communication ready", "ACARS")
             self.status_text = "ACARS ready"
 
-        else:
-            if not raw.lower().strip() == 'ok':  # to avoid logging the 'ok' response from successful empty polls
-                log(f" **** ACARS {key} Message received: {raw}")
-            # check if we have chained packets before sending to inbox
-            # No structured blocks found → treat as a single message
-            blocks = split_hoppie_poll(raw) or [raw]
-            self.status_text = "New Message received ..." if len(blocks) == 1 else f"{len(blocks)} Chained Messages received ..."
+        if is_plain_ack(raw):
+            # Transport ACKs must never occupy the FMC/client inbox.
+            return
 
-            for block in blocks:
-                # create the dict from parts
-                m = {key: block}
-                if not self.inbox:
-                    self.publish_to_inbox(m)
-                else:
-                    self.pending_inbox.append(m)
-                    debug("Message added to pending_inbox", "ACARS")
-                    self.status_text = "a New Message has been queued ..."
+        log(f" **** ACARS {key} Message received: {raw}")
+        # Check if we have chained packets before sending to inbox.
+        # No structured blocks found -> treat as a single message.
+        blocks = split_hoppie_poll(raw) or [raw]
+        self.status_text = "New Message received ..." if len(blocks) == 1 else f"{len(blocks)} Chained Messages received ..."
+
+        for block in blocks:
+            m = {key: block}
+            if not self.inbox:
+                self.publish_to_inbox(m)
+            else:
+                self.pending_inbox.append(m)
+                debug("Message added to pending_inbox", "ACARS")
+                self.status_text = "a New Message has been queued ..."
 
     def check_poll_or_send(self) -> None:
         """Check if we need to poll or send messages"""
