@@ -1,0 +1,8 @@
+PI_HoppieBridge.py|12829
+scripts/__init__.py|1218
+scripts/acars.py|2453
+scripts/bridge.py|2399
+scripts/dref.py|5923
+scripts/logger.py|3380
+scripts/widget.py|11231
+version.txt|10
