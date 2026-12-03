@@ -271,7 +271,8 @@ class PythonInterface:
             self.status = "ACARS idle"
             return
 
-        log.debug("starting %s job", kind)
+        # debug builds: exactly what goes to the server (the logon is never logged)
+        log.debug("to server (%s) %s: %s", kind, SERVERS[self.server].url, {**payload, 'logon': '***'})
         self.task = Job(SERVERS[self.server].url, payload, kind)
         self.task.start()
         self.next_poll_time = monotonic() + self.poll_interval()
@@ -291,9 +292,10 @@ class PythonInterface:
             log.error("ACARS %s error: %s", result.kind, result.error)
             return
 
+        # debug builds: exactly what the server answered, repr keeps line breaks and spaces visible
+        log.debug("from server (%s): %r", result.kind, result.text)
         raw = result.text.strip()
         if not raw:
-            log.debug("empty %s response", result.kind)
             return
 
         if not self.dref.comm_ready and raw.lower() == 'ok':

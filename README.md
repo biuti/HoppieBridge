@@ -63,7 +63,7 @@ The outbox is checked every 5 seconds. Following Hoppie's ACARS suggestions, the
 - pbuckner's [XPPython3 plugin **4.8.0 or above**](https://xppython3.readthedocs.io/en/latest/index.html) (tested using version 4.8.0)
 
 > [!NOTE]
-> [XPPython3](https://xppython3.readthedocs.io/en/latest/index.html) now contains all python needed libraries, so it won't be necessary to install Python on the machine anymore. Read carefully XPPython3 plugin documentation.
+> XPPython3 now contains all python needed libraries, so it won't be necessary to install Python on the machine anymore. Read carefully XPPython3 plugin documentation.
 
 > [!IMPORTANT]
 > **Starting from version 2.3, HoppieBridge requires XPPython3 version 4.8.0 or above!**

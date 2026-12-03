@@ -16,8 +16,9 @@ def wrap_lines(text: str, width: int, measure=None) -> list[str]:
     for paragraph in text.splitlines():
         result.append('')
         for word in paragraph.split(' '):
-            if measure(f"{result[-1]} {word}") < width:
-                result[-1] = f"{result[-1]} {word}" if result[-1] else word
+            candidate = f"{result[-1]} {word}" if result[-1] else word
+            if not result[-1] or measure(candidate) < width:   # a word wider than the line stays alone on it
+                result[-1] = candidate
             else:
                 result.append(word)
     return result
@@ -39,7 +40,6 @@ class FloatingWidget:
         self.bottom = y - height + self.MARGIN
 
         self.info_line: int | None = None
-        self.content_subwindow: int | None = None
         self.content_title: int | None = None
         self.content_lines: list[int] = []
 
@@ -85,8 +85,6 @@ class FloatingWidget:
     # ---- building blocks ------------------------------------------------------------
 
     def add_info_line(self) -> None:
-        if self.info_line:
-            return
         self.info_line = xp.createWidget(
             self.left, self.top, self.right, self.top - self.LINE,
             1, "", 0, self.widget, xp.WidgetClass_Caption
@@ -102,7 +100,7 @@ class FloatingWidget:
         )
 
     def add_content_widget(self, title: str = "", lines: int | None = None) -> None:
-        self.content_subwindow = self.add_subwindow(lines=lines)
+        self.add_subwindow(lines=lines)
         left, top, right, bottom = self.get_subwindow_margins()
         if title:
             self.content_title = xp.createWidget(
@@ -119,20 +117,6 @@ class FloatingWidget:
 
     # ---- content --------------------------------------------------------------------
 
-    def _content_widgets(self) -> list[int]:
-        title = [self.content_title] if self.content_title else []
-        return [self.content_subwindow, *title, *self.content_lines]
-
-    def show_content_widget(self) -> None:
-        if not xp.isWidgetVisible(self.content_subwindow):
-            for w in self._content_widgets():
-                xp.showWidget(w)
-
-    def hide_content_widget(self) -> None:
-        if xp.isWidgetVisible(self.content_subwindow):
-            for w in self._content_widgets():
-                xp.hideWidget(w)
-
     def check_content_widget(self, lines: list[str]) -> None:
         """Update only the lines that changed (lines beyond the window are dropped)"""
         for widget, text in zip(self.content_lines, lines):
@@ -143,14 +127,12 @@ class FloatingWidget:
             xp.setWidgetDescriptor(widget, "--")
 
     def check_info_line(self, message: str) -> None:
-        self.check_descriptor(self.info_line, message, show=False)
+        self.check_descriptor(self.info_line, message)
 
     @staticmethod
-    def check_descriptor(widget: int, text: str, show: bool = False) -> None:
+    def check_descriptor(widget: int, text: str) -> None:
         if xp.getWidgetDescriptor(widget) != text:
             xp.setWidgetDescriptor(widget, text)
-        if show and not xp.isWidgetVisible(widget):
-            xp.showWidget(widget)
 
     # ---- window ---------------------------------------------------------------------
 
@@ -260,4 +242,3 @@ class MonitorWindow(FloatingWidget):
                 lines.extend(wrapped)
         self.clear_content_widget()
         self.check_content_widget(lines)
-        self.show_content_widget()
