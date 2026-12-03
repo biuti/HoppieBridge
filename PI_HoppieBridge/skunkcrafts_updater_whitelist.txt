@@ -1,8 +1,8 @@
-PI_HoppieBridge.py|4257023201
+PI_HoppieBridge.py|25254643
 scripts/__init__.py|3413909655
 scripts/acars.py|2408148002
 scripts/bridge.py|2443543817
 scripts/dref.py|1275923437
 scripts/logger.py|458796877
-scripts/widget.py|1915980634
-version.txt|2213062182
+scripts/widget.py|1180766989
+version.txt|451016604
