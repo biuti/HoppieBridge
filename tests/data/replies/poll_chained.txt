@@ -1,0 +1,1 @@
+ok {LIMC telex {hello}} {LIRF cpdlc {/data2/1//NE/WILCO}}

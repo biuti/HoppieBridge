@@ -1,0 +1,2 @@
+ok {acars info {LFBP_GND ATIS IS NOT
+AVAILABLE}}
