@@ -5,4 +5,4 @@ scripts/bridge.py|2399
 scripts/dref.py|5923
 scripts/logger.py|3380
 scripts/widget.py|10503
-version.txt|10
+version.txt|3
